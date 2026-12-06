@@ -6,7 +6,7 @@
 # unknown paths - but GitHub Pages serves the actual bytes, so the exclusion has
 # to happen here.
 #
-# Only index.html, css/, js/ and data/ are part of the site.
+# Only index.html, the two icon PNGs, css/, js/ and data/ are part of the site.
 
 exclude:
   - CLAUDE.md
