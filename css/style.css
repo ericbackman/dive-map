@@ -1306,6 +1306,10 @@ header {
   padding: 10px 12px;
 }
 
+.breath-chart-inner {
+  position: relative;
+}
+
 .breath-svg {
   display: block;
   width: 100%;
@@ -1430,5 +1434,11 @@ header {
 
   .breath-chart-wrap {
     padding: 6px 4px;
+    overflow-x: auto;
+  }
+
+  /* Full width would shrink the labels to about 4px, so scroll instead */
+  .breath-chart-inner {
+    width: 760px;
   }
 }

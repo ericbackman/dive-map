@@ -33,7 +33,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     initTabs();
     renderVideosPage(appData);
     initDiveLog(appData);
-    renderBreathingPage(appData);
+    try {
+      renderBreathingPage(appData);
+    } catch (err) {
+      // An extra tab must never take the map down with it
+      console.error('Failed to render breathing data:', err);
+    }
 
     // Escape key closes video gallery
     document.addEventListener('keydown', (e) => {
@@ -75,6 +80,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tab === tabId);
     });
+
+    // On phones the tab strip scrolls, so bring the active tab into view
+    const nav = document.getElementById('tab-nav');
+    const activeBtn = nav.querySelector('.tab-btn.active');
+    if (activeBtn) {
+      nav.scrollLeft += activeBtn.getBoundingClientRect().right - nav.getBoundingClientRect().right + 4;
+    }
 
     // Show/hide pages
     const mapEl = document.getElementById('map');
@@ -469,20 +481,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderBreathingPage(data) {
     const container = document.getElementById('breathing-content');
-    const breathing = data.breathing;
-    if (!container || !breathing || !breathing.series || breathing.series.length === 0) {
-      if (container) {
-        const empty = document.createElement('div');
-        empty.className = 'videos-empty';
-        empty.textContent = 'No breathing data yet.';
-        container.appendChild(empty);
-      }
+    if (!container) return;
+
+    // A point needs a month and a positive median to plot; the rest is optional
+    const series = ((data.breathing && data.breathing.series) || [])
+      .filter(s => /^\d{4}-(0[1-9]|1[0-2])$/.test(s.month) && s.sec_per_breath > 0);
+    if (series.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'videos-empty';
+      empty.textContent = 'No breathing data yet.';
+      container.appendChild(empty);
       return;
     }
 
     const trips = {};
     (data.trips || []).forEach(t => { trips[t.id] = t; });
-    const S = breathing.series.slice().sort((a, b) => a.month.localeCompare(b.month));
+    const S = series.sort((a, b) => a.month.localeCompare(b.month));
 
     const monthName = m => {
       const [y, mo] = m.split('-');
@@ -492,12 +506,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ── Stat cards ──
     const calmest = S.reduce((a, b) => (b.sec_per_breath > a.sec_per_breath ? b : a));
-    const totalClips = S.reduce((n, s) => n + s.n_clips, 0);
+    const totalClips = S.reduce((n, s) => n + (s.n_clips || 0), 0);
     const loggedCount = S.filter(s => s.logged).length;
+    const unloggedCount = S.length - loggedCount;
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const hasRange = s => Number.isFinite(s.q1) && Number.isFinite(s.q3);
     const cards = [
       { big: calmest.sec_per_breath.toFixed(1) + ' s', label: 'Calmest breathing', sub: labelOf(calmest) },
       { big: (60 / calmest.sec_per_breath).toFixed(1), label: 'Breaths per minute there', sub: 'vs a topside ~12–16' },
-      { big: totalClips + '', label: 'Clips analysed', sub: 'across ' + loggedCount + ' logged trips' }
+      { big: totalClips + '', label: 'Clips analysed', sub: plural(loggedCount, 'logged trip') + (unloggedCount ? ' + ' + plural(unloggedCount, 'date cluster') : '') }
     ];
     const cardRow = document.createElement('div');
     cardRow.className = 'breath-cards';
@@ -523,14 +540,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ── Chart (hand-built SVG, no chart library — matches the no-build-step site) ──
     const chartWrap = document.createElement('div');
     chartWrap.className = 'breath-chart-wrap';
-    const W = 900, H = 440, ML = 52, MR = 26, MT = 26, MB = 96;
-    const PW = W - ML - MR, PH = H - MT - MB, YMAX = 12;
+    const chartInner = document.createElement('div');  // scrolls inside the wrap on phones
+    chartInner.className = 'breath-chart-inner';
+    chartWrap.appendChild(chartInner);
+    const W = 900, H = 456, ML = 52, MR = 26, MT = 26, MB = 112;
+    const PW = W - ML - MR, PH = H - MT - MB;
+    const YMAX = Math.max(12, 2 * Math.ceil(Math.max(...S.map(s => Math.max(s.sec_per_breath, s.q3 || 0))) / 2));
     const X = i => ML + PW * (i + 0.5) / S.length;
     const Y = v => MT + PH * (1 - v / YMAX);
     const BLUE = '#3fa7d6', BAND = 'rgba(63,167,214,0.16)', GRID = 'rgba(154,160,166,0.16)';
     const AXIS = 'rgba(154,160,166,0.4)', DEEP = '#0a1628', MUTED = '#9aa0a6';
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" class="breath-svg" role="img" aria-label="Line chart of median seconds per breath across ${S.length} dive date-clusters from ${monthName(S[0].month)} to ${monthName(S[S.length - 1].month)}. Values rise from about 7.5 seconds in 2022 to a calm 8.6 to 10.7 seconds through the spring 2023 dive season, then fall to a more variable 5.3 seconds in December 2025 after time away from diving.">`;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="breath-svg" role="img" aria-label="Line chart of median seconds per breath across ${S.length} dive date-clusters from ${monthName(S[0].month)} to ${monthName(S[S.length - 1].month)}. ${S.map(s => `${labelOf(s)}: ${s.sec_per_breath.toFixed(1)}`).join('; ')}.">`;
     for (let g = 2; g <= YMAX; g += 2) {
       svg += `<line x1="${ML}" y1="${Y(g)}" x2="${W - MR}" y2="${Y(g)}" stroke="${GRID}" stroke-width="1"/>`;
       svg += `<text x="${ML - 10}" y="${Y(g) + 4}" text-anchor="end" font-size="12" fill="${MUTED}">${g}</text>`;
@@ -540,7 +561,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // IQR bands
     S.forEach((s, i) => {
-      if (s.q3 > s.q1) {
+      if (hasRange(s) && s.q3 > s.q1) {
         const w = 16, y = Y(s.q3), h = Math.max(2, Y(s.q1) - Y(s.q3));
         svg += `<rect x="${(X(i) - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${h.toFixed(1)}" rx="5" fill="${BAND}"/>`;
       }
@@ -550,13 +571,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     S.forEach((s, i) => { d += (i ? ' L ' : 'M ') + X(i).toFixed(1) + ' ' + Y(s.sec_per_breath).toFixed(1); });
     svg += `<path d="${d}" fill="none" stroke="${BLUE}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
 
-    // gap annotation if any adjacent pair is >1 year apart
+    // gap annotation if any adjacent pair is >1 year apart. This is a gap in
+    // measured clips, not in diving: there are logged trips inside it.
     for (let i = 1; i < S.length; i++) {
       const gapYrs = (new Date(S[i].month) - new Date(S[i - 1].month)) / 3.15576e10;
       if (gapYrs >= 1) {
         const gx = (X(i) + X(i - 1)) / 2;
         svg += `<line x1="${gx}" y1="${MT}" x2="${gx}" y2="${MT + PH}" stroke="${AXIS}" stroke-width="1" stroke-dasharray="4 5"/>`;
-        svg += `<text x="${gx}" y="${MT + 12}" text-anchor="middle" font-size="11" fill="${MUTED}">${Math.round(gapYrs * 10) / 10} yrs away</text>`;
+        svg += `<text x="${gx}" y="${MT + 12}" text-anchor="middle" font-size="11" fill="${MUTED}">${Math.round(gapYrs * 10) / 10} yrs between clips</text>`;
       }
     }
     // dots + labels + hit targets
@@ -569,21 +591,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         svg += `<circle cx="${cx}" cy="${cy}" r="6" fill="${DEEP}" stroke="${BLUE}" stroke-width="2"/>`;
       }
       const lbl = labelOf(s).replace(/\s*\(.*?\)/, '');  // drop parentheticals for the axis
-      svg += `<text x="${cx}" y="${H - MB + 26}" text-anchor="end" font-size="12" fill="${MUTED}" transform="rotate(-32 ${cx} ${H - MB + 26})">${lbl}</text>`;
-      svg += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="${AXIS}">n=${s.n_clips}</text>`;
+      svg += `<text x="${cx}" y="${H - MB + 34}" text-anchor="end" font-size="12" fill="${MUTED}" transform="rotate(-32 ${cx} ${H - MB + 34})">${lbl}</text>`;
+      svg += `<text x="${cx}" y="${H - MB + 16}" text-anchor="middle" font-size="11" fill="${MUTED}">${s.n_clips ? 'n=' + s.n_clips : ''}</text>`;
       svg += `<rect class="breath-hit" data-i="${i}" x="${(cx - PW / S.length / 2).toFixed(1)}" y="${MT}" width="${(PW / S.length).toFixed(1)}" height="${PH}" fill="transparent"/>`;
     });
     svg += '</svg>';
-    chartWrap.innerHTML = svg;
+    chartInner.innerHTML = svg;
 
     const tip = document.createElement('div');
     tip.className = 'breath-tip';
     tip.style.display = 'none';
-    chartWrap.appendChild(tip);
+    chartInner.appendChild(tip);
     container.appendChild(chartWrap);
 
-    chartWrap.querySelectorAll('.breath-hit').forEach(r => {
-      r.addEventListener('mousemove', e => {
+    chartInner.querySelectorAll('.breath-hit').forEach(r => {
+      const showTip = e => {
         const s = S[+r.dataset.i];
         const trip = s.logged ? trips[s.trip_id] : null;
         const where = trip ? `${trip.region || ''}` : 'Trip not yet in the dive log';
@@ -591,16 +613,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         tip.innerHTML =
           `<div class="breath-tip-name">${labelOf(s)}</div>`
           + `<div class="breath-tip-sub">${dates}${where ? ' · ' + where : ''}</div>`
-          + `<div class="breath-tip-val">${s.sec_per_breath.toFixed(1)} s / breath &middot; ${s.breaths_per_min.toFixed(1)} /min</div>`
-          + `<div class="breath-tip-sub">middle 50%: ${s.q1.toFixed(1)}–${s.q3.toFixed(1)} s · ${s.n_clips} clip${s.n_clips > 1 ? 's' : ''}</div>`;
-        const b = chartWrap.getBoundingClientRect();
-        let x = e.clientX - b.left + 14, y = e.clientY - b.top - 8;
-        if (x > b.width - 220) x -= 240;
-        tip.style.left = x + 'px';
-        tip.style.top = y + 'px';
+          + `<div class="breath-tip-val">${s.sec_per_breath.toFixed(1)} s / breath &middot; ${(60 / s.sec_per_breath).toFixed(1)} /min</div>`
+          + `<div class="breath-tip-sub">${[
+            hasRange(s) ? `middle 50%: ${s.q1.toFixed(1)}–${s.q3.toFixed(1)} s` : '',
+            s.n_clips ? plural(s.n_clips, 'clip') : ''
+          ].filter(Boolean).join(' · ')}</div>`;
+        tip.style.left = '0px';
         tip.style.display = 'block';
+        // Keep the tooltip inside the part of the chart that is scrolled into view
+        const b = chartInner.getBoundingClientRect(), view = chartWrap.getBoundingClientRect();
+        const minX = view.left - b.left + 4, maxX = view.right - b.left - tip.offsetWidth - 4;
+        tip.style.left = Math.max(minX, Math.min(e.clientX - b.left + 14, maxX)) + 'px';
+        tip.style.top = (e.clientY - b.top - 8) + 'px';
+      };
+      r.addEventListener('pointermove', showTip);
+      r.addEventListener('click', showTip);
+      // Touch fires pointerleave as the finger lifts, which would hide it at once
+      r.addEventListener('pointerleave', e => {
+        if (e.pointerType === 'mouse') tip.style.display = 'none';
       });
-      r.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
     });
 
     // ── Method note (honest about how it's measured and its limits) ──
@@ -610,8 +641,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       'Each point is the median gap between exhales, detected from the natural regulator sound in my own '
       + 'GoPro Hero10 clips (no dive-computer data — this is pulled straight from the audio). Fast dolphin-chase '
       + 'clips are set aside as exertion rather than resting technique, and a trip needs at least three clean clips '
-      + 'to earn a point. Breathing lengthened across the back-to-back 2023 liveaboards, then came back faster and '
-      + 'more variable in late 2025 after a long spell out of the water.';
+      + 'to earn a point. Breathing was slower on the spring 2023 trips than in 2022, then faster and more variable '
+      + 'in late 2025. These are small samples, so read the bands as well as the dots.';
     container.appendChild(note);
   }
 });
