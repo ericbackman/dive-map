@@ -7,7 +7,7 @@ Interactive world map of 147 logged scuba dives across 20 trips and 11 countries
 
 ```
 dive-map/
-├── index.html          # Main page: three tabs (Map, Videos, Dive Log)
+├── index.html          # Main page: four tabs (Map, Videos, Dive Log, Breathing)
 ├── _config.yml         # Jekyll excludes: keeps working files off GitHub Pages
 ├── css/style.css       # Dark ocean-themed styles
 ├── js/
@@ -55,11 +55,14 @@ proves nothing about whether a file exists. GitHub Pages serves real bytes.
 
 ## Data model
 
-`data/dives.json` has four top-level keys:
+`data/dives.json` has five top-level keys:
 
 - `diver`: name and `totalDives` (156; this counts dives beyond the 147 logged)
 - `trips`: 20 entries with `id`, `name`, `region`, `year`, `dates`, `diveCount`,
   and an optional `videos` array of `{id, title}`
+- `breathing`: 7 points of median seconds-per-breath for the Breathing tab, pasted in
+  from dive-channel's `pipeline/breath_timeline.py`. `logged: false` marks a date
+  cluster with no matched trip
 - `bestVideos`: 4 curated highlights for the top of the Videos tab
 - `dives`: 147 entries, each keyed to a trip by `trip` id
 
