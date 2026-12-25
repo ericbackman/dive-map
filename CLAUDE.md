@@ -10,6 +10,7 @@ dive-map/
 ├── index.html          # Main page: four tabs (Map, Videos, Dive Log, Breathing)
 ├── _config.yml         # Jekyll excludes: keeps working files off GitHub Pages
 ├── css/style.css       # Dark ocean-themed styles
+├── how/                # dives.ericbackman.com/how: "How I make my scuba videos"
 ├── js/
 │   ├── map.js          # DiveMap module: map init, markers, popups
 │   ├── travel-path.js  # Animated trip-to-trip travel path + guided tour
