@@ -1,3 +1,14 @@
+"""Find dive videos in the iCloud folders you name, and give them readable titles.
+
+One frame of EVERY hash-named video in a named folder is uploaded to Google (Gemini)
+before anyone knows whether it is a dive. So there is no default folder, and nothing is
+uploaded without --upload:
+
+    python scripts/scan_all_icloud.py                                 # list the folders
+    python scripts/scan_all_icloud.py "Shared/Some Dive Trip"         # list the videos
+    python scripts/scan_all_icloud.py "Shared/Some Dive Trip" --upload
+"""
+import argparse
 import os
 import sys
 import json
@@ -15,17 +26,6 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 ICLOUD_BASE = Path(os.environ.get("DIVE_ICLOUD_BASE", Path.home() / "iCloudPhotos"))
-
-ALREADY_DONE = {
-    "2023 - Raja Ampat",
-    "2023 - Thailand Liveaboard",
-    "Best of Roatan Apr 2024",
-    "Cayman 2026",
-    "Eric Hawaii",
-    "Flores",
-    "Indonesia_Vietnam 2022",
-    "Islas Del Rosario Diving",
-}
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 MODEL_NAME = "gemini-2.5-flash"
@@ -108,35 +108,48 @@ def is_hash_filename(name: str) -> bool:
     return bool(re.match(r'^[0-9a-f]{30,}', name))
 
 
-def discover_videos() -> list[Path]:
-    videos = []
+def unnamed_videos(folder: Path) -> list[Path]:
+    """The hash-named videos directly in this folder. Never its subfolders."""
+    return [f for f in sorted(folder.iterdir())
+            if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS and is_hash_filename(f.stem)]
 
+
+def album_folders() -> list[Path]:
+    """Photos, and every album in Shared: the folders that can be named."""
     shared = ICLOUD_BASE / "Shared"
-    for folder in sorted(shared.iterdir()):
-        if not folder.is_dir() or folder.name in ALREADY_DONE:
-            continue
-        count = 0
-        for f in sorted(folder.iterdir()):
-            if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS and is_hash_filename(f.stem):
-                videos.append(f)
-                count += 1
-        if count > 0:
-            print(f"  Shared/{folder.name}: {count} videos")
+    albums = [f for f in sorted(shared.iterdir()) if f.is_dir()] if shared.is_dir() else []
+    return [f for f in (ICLOUD_BASE / "Photos", *albums) if f.is_dir()]
 
-    photos = ICLOUD_BASE / "Photos"
-    if photos.exists():
-        count = 0
-        for f in sorted(photos.rglob("*")):
-            if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS and is_hash_filename(f.stem):
-                videos.append(f)
-                count += 1
-        if count > 0:
-            print(f"  Photos: {count} videos")
 
-    return videos
+def named_folder(name: str) -> Path:
+    base = ICLOUD_BASE.resolve()
+    folder = (base / name).resolve()
+    if folder == base or base not in folder.parents or not folder.is_dir():
+        raise SystemExit(f"ERROR: no folder {name!r} under {ICLOUD_BASE}")
+    return folder
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folders", nargs="*", help='folders under the iCloud base, such as "Shared/Some Dive Trip"')
+    ap.add_argument("--upload", action="store_true",
+                    help="send one frame of every listed video to Google, and rename the dives")
+    args = ap.parse_args()
+
+    if not args.folders:
+        print("Name the dive folders to scan. Folders with unnamed videos:")
+        for folder in album_folders():
+            if count := len(unnamed_videos(folder)):
+                print(f"  {folder.relative_to(ICLOUD_BASE).as_posix()}: {count} videos")
+        return
+
+    videos = list(dict.fromkeys(v for name in args.folders for v in unnamed_videos(named_folder(name))))
+    if not args.upload:
+        for video in videos:
+            print(f"  {video}")
+        print(f"{len(videos)} videos. Nothing was uploaded. Add --upload to send one frame of each to Google.")
+        return
+
     if not API_KEY:
         print("ERROR: Set GEMINI_API_KEY environment variable")
         sys.exit(1)
@@ -146,9 +159,7 @@ def main():
     print("=== iCloud Dive Video Scanner ===")
     print(f"Model: {MODEL_NAME} | Mode: detect + classify\n")
 
-    print("Scanning folders...")
-    videos = discover_videos()
-    print(f"\nTotal to scan: {len(videos)}\n")
+    print(f"Total to scan: {len(videos)}\n")
 
     if not videos:
         print("Nothing to scan.")
@@ -161,7 +172,7 @@ def main():
     log_path = Path(__file__).parent / f"scan_log_{datetime.now():%Y%m%d_%H%M%S}.json"
 
     for i, video_path in enumerate(videos, 1):
-        rel = video_path.relative_to(ICLOUD_BASE)
+        rel = video_path.relative_to(ICLOUD_BASE.resolve())
         parent = str(rel.parent)
         print(f"[{i}/{len(videos)}] {parent}/{video_path.name[:16]}... ", end="", flush=True)
 
