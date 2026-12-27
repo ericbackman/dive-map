@@ -39,13 +39,18 @@ dive-map/
 - **Hosting**: dual-served, see below
 - **No build tools.** Pure HTML/CSS/JS, edit and push
 
-## Hosting: three live surfaces
+## Hosting: four live surfaces
 
 | URL | Host | Deploy |
 |---|---|---|
 | `dive.ericbackman.com` | Cloudflare Pages (`dive-map-c4c`) | GitHub Actions on push to main |
 | `dives.ericbackman.com` | same project, alias | same |
+| `dive.buddycheck.dev` | Cloudflare Pages (`scuba-dive-map`) | same workflow, built by `scripts/build_buddycheck.py` |
 | `ericbackman.github.io/dive-map` | GitHub Pages | native, on push to main |
+
+`dive.buddycheck.dev` is the copy the YouTube channels link to. It must not show
+Eric's name (Eric, 2026-12-27), so the build swaps it out and fails if any file
+still has it. Use that address, never ericbackman.com, in anything on YouTube.
 
 `dive-map.pages.dev` is **not ours**. That name was already taken globally, so
 Cloudflare suffixed the project to `dive-map-c4c`. The bare name redirects to an
