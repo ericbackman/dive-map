@@ -19,8 +19,16 @@ jobs:
         run: |
           mkdir -p _site
           cp -r index.html apple-touch-icon.png favicon-32.png css data how js _site/
+      - name: Build the copy without Eric's name
+        # Linked from the YouTube channels, served at dive.buddycheck.dev.
+        run: python3 scripts/build_buddycheck.py _site _site-buddycheck
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 3a9b0f83a62fd482af5f54911dd90808
           command: pages deploy _site --project-name dive-map --branch main
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 3a9b0f83a62fd482af5f54911dd90808
+          command: pages deploy _site-buddycheck --project-name scuba-dive-map --branch main
